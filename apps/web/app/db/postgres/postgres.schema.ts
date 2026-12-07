@@ -88,6 +88,27 @@ export const user_stripe = pgTable("user_stripe", {
   stripeCustomerId: text().unique(),
 });
 
+/**
+ * IS3A's link to its Leyway installation, keyed by the Leyway OAuth client that claimed it. Leyway
+ * owns the installation and its grants; this row is the claim result, the app's only record of them.
+ */
+export const leywayInstallation = pgTable("leyway_installation", {
+  oauthClientId: text().primaryKey(),
+  leywayOrigin: text().notNull(),
+  installationId: text().notNull(),
+  appId: text().notNull(),
+  /** The Leyway organization that installed IS3A, as the claim returned it (`{ kind: "org", … }`). */
+  owner: jsonb().notNull(),
+  grantedPermissions: jsonb().notNull(),
+  resourceScope: jsonb().notNull(),
+  activation: integer().notNull(),
+  /** `disconnected` once Leyway refuses the installation, as after an uninstall. */
+  status: text({ enum: ["connected", "disconnected"] }).notNull(),
+  connectedByUserId: text().notNull(),
+  connectedAt: timestamp().notNull(),
+  updatedAt: timestamp().notNull(),
+});
+
 export const schema = {
   location,
   event,
@@ -99,4 +120,5 @@ export const schema = {
   ...otp_schema,
   ...stripe_schema,
   user_stripe,
+  leywayInstallation,
 };

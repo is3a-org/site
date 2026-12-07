@@ -6,7 +6,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@is3a/design-system/sidebar";
-import { Home, MapPin, Users, Sparkles, ClipboardList } from "lucide-react";
+import { Bot, Home, MapPin, Users, Sparkles, ClipboardList } from "lucide-react";
 import type { JSX } from "react";
 import { Link } from "react-router";
 
@@ -50,6 +50,12 @@ const navItems = [
     title: "Forms",
     url: "/dashboard/admin/forms",
     icon: ClipboardList,
+    adminOnly: true,
+  },
+  {
+    title: "Leyway",
+    url: "/dashboard/admin/leyway",
+    icon: Bot,
     adminOnly: true,
   },
 ];

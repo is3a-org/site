@@ -109,6 +109,40 @@ Other CLI commands are available with `vp run stripe -- <command>`, for example
 records; do not use them against existing customer or subscription data without reviewing their
 effects. This local listener secret is not a production webhook secret.
 
+### Leyway
+
+IS3A uses [Leyway](https://leyway.com) for AI as a **third-party Leyway app**. Sign-in, users, and
+roles stay IS3A's own; nobody needs a Leyway account to use the site. An IS3A admin links the site
+to the IS3A organization in Leyway at **Dashboard → Leyway** (`/dashboard/admin/leyway`): Leyway's
+install page asks them to pick the organization and approve what IS3A may do there, and IS3A then
+claims that installation and acts in the organization as it, never as a person.
+
+- **Register the client** with `vp run backoffice:connect`. It signs in through the
+  [Leyway CLI](https://leyway.com) as a Leyway global administrator, creates or repairs IS3A's OAuth
+  client, registers the app, and writes `LEYWAY_URL`, `LEYWAY_OAUTH_CLIENT_ID`, and
+  `LEYWAY_OAUTH_CLIENT_SECRET` to `apps/web/.env`. Rerunning keeps the same client, app, and secret.
+  It never replaces an existing client's secret on its own: on a machine without the secret it still
+  updates the registration, and `--rotate-secret` issues a new secret (which locks out anything
+  using the old one until it gets the new one). Point it at a local Leyway and a non-default port
+  with, e.g.,
+  `vp run backoffice:connect -- --leyway-url http://127.0.0.1:5173 --app-url http://localhost:5199`.
+  The CLI is found as `leyway` on `PATH`, or set `LEYWAY_CLI` to a checkout's
+  `apps/leyway-cli/bin/run.js`. See `-- --help`.
+- **Development and production use separate clients.** A loopback `--app-url` registers
+  `app#is3a-dev`; `--app-url https://new.is3a.nl` registers `app#is3a` and writes its credentials to
+  `~/.local/state/is3a/leyway.<Leyway host>.env`, outside the repository (a dev server serves
+  workspace files, and a tunnel exposes them), for `wrangler secret bulk`. `LEYWAY_URL` for the
+  deployment is a var in `wrangler.jsonc`.
+- **Permissions** are declared in `app/leyway/leyway-permissions.ts`. Request only what IS3A's calls
+  use. After changing them, rerun the script; organizations keep what they approved until an admin
+  chooses **Review access in Leyway**.
+- **Server code** lives in `apps/web/app/leyway/`. `connectToLeyway(config, store, scope)` returns a
+  `@fragno-dev/backoffice-api` client acting as the installation, in the organization
+  (`leywayOrganizationScope`) or IS3A's private workspace there (`leywayWorkspaceScope`). The
+  installation is recorded in the `leyway_installation` table. When Leyway refuses it, as after an
+  uninstall, it is marked disconnected and kept; connecting again restores it. Credentials never
+  reach the browser.
+
 ### Design system and Storybook
 
 Shared UI lives in `packages/design-system`, following the same package layout as
@@ -153,7 +187,8 @@ Pushing to `main` deploys `apps/web` as the `site` Cloudflare Worker (IS3A accou
 - **Secrets** live in two places; keep both `PG_DATABASE_URL`s pointing at the same database:
   - GitHub Actions: `PG_DATABASE_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
   - Worker (`wrangler secret put`): `PG_DATABASE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
-    `POSTMARK_SERVER_API_TOKEN`, `CF_TURNSTILE_SECRET_KEY`
+    `POSTMARK_SERVER_API_TOKEN`, `CF_TURNSTILE_SECRET_KEY`, `LEYWAY_OAUTH_CLIENT_ID`,
+    `LEYWAY_OAUTH_CLIENT_SECRET` (see [Leyway](#leyway))
 - **Public `VITE_*` vars** are baked in at build time and set in `ci.yml`.
 
 ## Project Structure

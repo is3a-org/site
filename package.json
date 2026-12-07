@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "build": "vp run -r build",
+    "backoffice:connect": "vp run @is3a/web#backoffice:connect",
     "build:watch": "vp run @is3a/one-time-password-fragment#build:watch",
     "dev": "vp run @is3a/web#dev",
     "storybook": "vp run @is3a/design-system#storybook",

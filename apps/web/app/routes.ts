@@ -10,6 +10,7 @@ const adminRoutes = [
   route("forms/:id/edit", "routes/dashboard/forms/edit.tsx"),
   route("forms/:id/submissions", "routes/dashboard/forms/submissions.tsx"),
   route("forms/:id/export", "routes/dashboard/forms/export.tsx"),
+  route("leyway", "routes/dashboard/leyway.tsx"),
 ];
 
 const dashboardRoutes = [
@@ -38,5 +39,6 @@ export default [
   route("api/otp/*", "routes/api/otp.tsx"),
   route("api/stripe/*", "routes/api/stripe.tsx"),
   route("api/forms/*", "routes/api/forms.tsx"),
+  route("api/leyway/install-callback", "routes/api/leyway-install-callback.tsx"),
   route("_dev/email-preview", "routes/dev/email-preview.tsx"),
 ] satisfies RouteConfig;

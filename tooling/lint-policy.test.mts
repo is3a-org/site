@@ -150,6 +150,7 @@ const approvedCompatibilityManifest = {
       "apps/web/app/fragno/forms-server.ts": 1,
       "apps/web/app/fragno/stripe-durable-object.ts": 1,
       "apps/web/app/fragno/stripe-server.ts": 2,
+      "apps/web/app/leyway/fake-leyway.test-support.ts": 1,
       "apps/web/app/lib/bulk-import-helpers.test.ts": 1,
       "apps/web/app/lib/bulk-import-helpers.ts": 1,
       "apps/web/app/lib/bulk-import.server.test.ts": 5,

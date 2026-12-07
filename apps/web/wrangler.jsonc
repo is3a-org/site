@@ -10,6 +10,9 @@
   "main": "./workers/app.ts",
   "vars": {
     "HELLO": "WORLD",
+    // Leyway, for its AI. LEYWAY_OAUTH_CLIENT_ID and LEYWAY_OAUTH_CLIENT_SECRET are secrets; see
+    // `vp run backoffice:connect -- --help`. A local .env overrides this.
+    "LEYWAY_URL": "https://leyway.com",
   },
   "observability": {
     "logs": {
