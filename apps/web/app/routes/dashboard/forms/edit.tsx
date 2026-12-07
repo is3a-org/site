@@ -1,3 +1,4 @@
+import { Alert, AlertDescription, AlertTitle } from "@is3a/design-system/alert";
 import {
   BreadcrumbItem,
   BreadcrumbLink,
@@ -26,7 +27,7 @@ import { JsonForms } from "@jsonforms/react";
 
 import { DashboardBreadcrumb } from "~/components/dashboard-breadcrumb";
 import { formRenderers } from "~/components/forms/renderers";
-import { FormBuilder, FormMetadataEditor } from "~/components/ui/form-builder";
+import { builderKeepsSchemas, FormBuilder, FormMetadataEditor } from "~/components/ui/form-builder";
 import type { GeneratedSchemas, FormMetadata } from "~/components/ui/form-builder";
 import {
   dataSchemaSchema,
@@ -60,6 +61,8 @@ export default function FormEditPage({
   const [uiSchemaText, setUiSchemaText] = useState("");
   const [previewData, setPreviewData] = useState<FormRenderData>({});
   const [initializedForm, setInitializedForm] = useState<typeof form>();
+  /** Whether the saved form has a layout the builder would change on the first edit. */
+  const [builderChangesLayout, setBuilderChangesLayout] = useState(false);
   const renderedSchemas = useMemo(
     () =>
       schemas === undefined
@@ -86,6 +89,7 @@ export default function FormEditPage({
         uiSchema: form.uiSchema ?? { type: "VerticalLayout", elements: [] },
       });
       setSchemas(parsedSchemas);
+      setBuilderChangesLayout(!builderKeepsSchemas(parsedSchemas));
       setDataSchemaText(JSON.stringify(parsedSchemas.dataSchema, undefined, 2));
       setUiSchemaText(JSON.stringify(parsedSchemas.uiSchema, undefined, 2));
     }
@@ -213,6 +217,16 @@ export default function FormEditPage({
                 <p className="text-sm text-muted-foreground">Public URL: /forms/{slug}</p>
               </div>
 
+              {builderChangesLayout && (
+                <Alert variant="warning">
+                  <AlertTitle>The builder can&apos;t show this form&apos;s whole layout</AlertTitle>
+                  <AlertDescription>
+                    It has grouped or nested sections, or fields left out of the layout. Changing
+                    fields here rebuilds the form as one list and loses those. To keep them, edit
+                    the form in the JSON tab.
+                  </AlertDescription>
+                </Alert>
+              )}
               {schemas !== undefined && (
                 <FormBuilder defaultSchemas={schemas} onChange={handleSchemasChange} />
               )}

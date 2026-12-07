@@ -10,9 +10,19 @@ import type {
 } from "./types";
 
 /**
- * Converts a single field to its JSON Schema property definition.
+ * Converts a single field to its JSON Schema property definition: what the builder models, over
+ * the keywords it keeps without modelling them (`extraJsonSchema`).
  */
 export function fieldToSchemaProperty(field: FormField): JsonSchemaProperty {
+  const modelled = modelledSchemaProperty(field);
+  const extras = field.options?.extraJsonSchema;
+  if (extras === undefined || modelled === true || modelled === false) {
+    return modelled;
+  }
+  return { ...extras, ...modelled };
+}
+
+function modelledSchemaProperty(field: FormField): JsonSchemaProperty {
   const base = {
     type: "string",
     title: field.label,
@@ -117,6 +127,7 @@ export function fieldToSchemaProperty(field: FormField): JsonSchemaProperty {
 export function fieldToUiSchemaElement(field: FormField): UiSchemaElement {
   if (field.fieldType === "label") {
     return {
+      ...field.options?.extraUiElement,
       type: "Label",
       text: field.label,
     };
@@ -137,21 +148,25 @@ export function fieldToUiSchemaElement(field: FormField): UiSchemaElement {
     }
   }
 
-  const options: Record<string, FormJsonValue> = {};
+  const modelledOptions: Record<string, FormJsonValue> = {};
 
   if (field.fieldType === "textarea") {
-    options.multi = true;
+    modelledOptions.multi = true;
   }
 
   if (field.fieldType === "slider") {
-    options.slider = true;
+    modelledOptions.slider = true;
   }
 
   if (field.options?.placeholder !== undefined && field.options.placeholder.length > 0) {
-    options.placeholder = field.options.placeholder;
+    modelledOptions.placeholder = field.options.placeholder;
   }
 
+  // Options the builder models win over the same ones kept from the JSON editor.
+  const options = { ...field.options?.extraUiOptions, ...modelledOptions };
+
   return {
+    ...field.options?.extraUiElement,
     type: "Control",
     scope: `#/properties/${field.fieldName}`,
     ...(Object.keys(options).length > 0 && { options }),
@@ -186,12 +201,14 @@ export function generateSchemas(state: FormBuilderState): GeneratedSchemas {
   }
 
   const dataSchema: DataSchema = {
+    ...state.extraDataSchema,
     type: "object",
     properties,
     ...(required.length > 0 && { required }),
   };
 
   const uiSchema: UiSchemaElement = {
+    ...state.extraUiSchema,
     type: "VerticalLayout",
     elements: uiElements,
   };

@@ -45,6 +45,16 @@ export interface FieldOptions {
   readonly rawJsonSchema?: string;
   /** Raw UI Schema for unsupported field types */
   readonly rawUiSchema?: string;
+  /**
+   * JSON Schema keywords of this field the builder does not model, such as `pattern` set in the
+   * JSON editor. Kept as they are while the field keeps its type; changing the type replaces the
+   * options, which drops them.
+   */
+  readonly extraJsonSchema?: FormJsonObject;
+  /** UI Schema element keys the builder does not model, such as a `rule`. */
+  readonly extraUiElement?: FormJsonObject;
+  /** UI Schema element options the builder does not model. */
+  readonly extraUiOptions?: FormJsonObject;
 }
 
 /**
@@ -72,6 +82,10 @@ export interface FormField {
  */
 export interface FormBuilderState {
   readonly fields: readonly FormField[];
+  /** Data schema keys besides the fields the builder does not model, such as a form-wide `title`. */
+  readonly extraDataSchema?: FormJsonObject;
+  /** Keys of the top-level UI layout the builder does not model, such as its `options`. */
+  readonly extraUiSchema?: FormJsonObject;
 }
 
 /**

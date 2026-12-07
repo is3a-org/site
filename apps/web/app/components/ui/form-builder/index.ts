@@ -20,7 +20,7 @@ export {
   ensureUniqueFieldName,
 } from "./schema-generator";
 
-export { parseSchemas } from "./schema-parser";
+export { builderKeepsSchemas, hasSettingsBeyondBuilder, parseSchemas } from "./schema-parser";
 
 export { useFormBuilder } from "./use-form-builder";
 
