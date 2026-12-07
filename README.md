@@ -136,12 +136,25 @@ claims that installation and acts in the organization as it, never as a person.
 - **Permissions** are declared in `app/leyway/leyway-permissions.ts`. Request only what IS3A's calls
   use. After changing them, rerun the script; organizations keep what they approved until an admin
   chooses **Review access in Leyway**.
+- **Forms in Leyway.** Leyway's agents and automations manage IS3A's forms through **actions** IS3A
+  serves at `/api/leyway/actions` (`forms.list`, `forms.get`, `forms.create`, `forms.update`,
+  `forms.delete`, `forms.submissions.list`, `forms.submissions.get`). Actions describe a form as a
+  list of fields and build it with the dashboard's form builder, so forms made in Leyway stay
+  editable in IS3A. They are declared once, in `app/leyway/form-actions.ts`, which the setup script
+  registers. The endpoint verifies Leyway's signature and serves only the installation IS3A linked.
+  Its exact URL is `LEYWAY_ACTIONS_URL` (a var in `wrangler.jsonc`; `.env` locally): Leyway signs
+  each request for that URL. Leyway must be able to reach it, so a local site only serves actions to
+  a local Leyway, or to Leyway Cloud through a tunnel to the dev server:
+  `vp run backoffice:connect -- --app-url https://<tunnel host> --dev` registers the tunnel as the
+  development app's callback and action endpoint, and writes `IS3A_DEV_ALLOWED_HOSTS` so Vite
+  answers the tunnel's host. Sign in to IS3A through the tunnel when connecting, so the install page
+  returns to it.
 - **Form events.** IS3A fires `form.created`, `form.updated`, `form.deleted`, and `form.submitted`
   into the linked organization (needs `events.emit`). They come from the forms fragment's durable
   hooks, which `StripeFragmentDurableObject` runs and retries. The forms fragment runs in that
   Durable Object too, like Stripe's, because Fragno tells the dispatcher about new hooks only for
   writes through the fragments it hosts: `/api/forms/*` is forwarded there, and server code writes
-  through its methods (such as `submitForm`), never through a forms fragment of its own. An
+  through its methods (`submitForm`, `runFormAction`), never through a forms fragment of its own. An
   idempotency key keeps retries from storing an event twice. Events name what changed (form and
   submission IDs), not the answers: agents read those with `forms.submissions.get`. Events go to the
   Leyway link of the deployment that delivers them, so never point two deployments (such as

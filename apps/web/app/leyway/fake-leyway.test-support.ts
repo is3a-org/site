@@ -1,3 +1,4 @@
+import { appActionBodySha256 } from "@fragno-dev/backoffice-api/v0/app-actions";
 import type { BackofficePermissionRequirement } from "@fragno-dev/backoffice-api/v0/shared/permissions";
 import {
   backofficeContextScopeSchema,
@@ -8,6 +9,8 @@ import {
 } from "@fragno-dev/backoffice-api/v0/shared/scope";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from "jose";
 import { z } from "zod";
+
+import type { FormJsonValue } from "~/components/ui/form-builder/types";
 
 import { claimedInstallationSchema, type LeywayConfig } from "./leyway-client.server";
 import type {
@@ -46,6 +49,23 @@ export type FiredEvent = z.output<typeof fireBodySchema> & {
   readonly eventId: string;
   readonly scope: BackofficeContextScope;
 };
+
+/** What Leyway posts to an app's action endpoint. */
+export type ActionRequestBody =
+  | { readonly type: "ping" }
+  | { readonly type: "action"; readonly actionId: string; readonly input: FormJsonValue };
+
+/** How a signed action request departs from a valid one. */
+export interface ActionRequestOptions {
+  readonly audience?: string;
+  /** Signs a token that expired a minute ago. */
+  readonly expired?: boolean;
+  readonly activation?: number;
+  readonly orgId?: string;
+  readonly externalAccountId?: string;
+  /** Sends a different body than the token signs. */
+  readonly tamperedBody?: string;
+}
 
 let fakeCount = 0;
 
@@ -156,13 +176,56 @@ export class FakeLeyway {
     return this.installations.get(ownerKey(owner))?.externalAccount?.id;
   }
 
-  /** Leyway's signing key, for the credentials it issues. */
+  /** Leyway's signing key, published at /api/auth/jwks like the real one. */
   private async signingKey(): Promise<{ privateKey: CryptoKey; jwk: JWK }> {
     this.#signingKey ??= generateKeyPair("ES256").then(async ({ privateKey, publicKey }) => ({
       privateKey,
       jwk: { ...(await exportJWK(publicKey)), kid: "fake-leyway", alg: "ES256", use: "sig" },
     }));
     return this.#signingKey;
+  }
+
+  /**
+   * The request Leyway sends IS3A's action endpoint for the org's installation, signed for `body`
+   * and addressed to `endpointUrl`, unless `options` says otherwise.
+   */
+  public async actionRequest(
+    endpointUrl: string,
+    orgId: string,
+    body: ActionRequestBody,
+    options: ActionRequestOptions = {},
+  ): Promise<Request> {
+    const installation = this.installations.get(`org:${options.orgId ?? orgId}`);
+    const text = JSON.stringify(body);
+    const now = Math.floor(Date.now() / 1000);
+    const signingKey = await this.signingKey();
+    const bodySha256 = await appActionBodySha256(text);
+    const token = await new SignJWT({
+      jti: crypto.randomUUID(),
+      sub: this.appId,
+      actor: { kind: "user", userId: "leyway_user_1" },
+      installation: {
+        appId: this.appId,
+        activation: options.activation ?? installation?.activation ?? 1,
+        externalAccount: {
+          id: options.externalAccountId ?? installation?.externalAccount?.id ?? "none",
+          label: "IS3A",
+        },
+      },
+      scopeRestriction: { kind: "org", orgId: options.orgId ?? orgId, jurisdiction: "eu" },
+      bodySha256,
+    })
+      .setProtectedHeader({ alg: "ES256", kid: "fake-leyway" })
+      .setIssuer("fragno-backoffice-auth")
+      .setAudience(options.audience ?? endpointUrl)
+      .setIssuedAt(options.expired === true ? now - 120 : now)
+      .setExpirationTime(options.expired === true ? now - 60 : now + 60)
+      .sign(signingKey.privateKey);
+    return new Request(endpointUrl, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: options.tamperedBody ?? text,
+    });
   }
 
   private async handle(
@@ -175,6 +238,10 @@ export class FakeLeyway {
     this.requests.push(url.pathname);
     if (!this.reachable) {
       throw new TypeError("fetch failed");
+    }
+    if (url.pathname === "/api/auth/jwks") {
+      const key = await this.signingKey();
+      return Response.json({ keys: [key.jwk] });
     }
     if (url.pathname === "/api/auth/oauth2/token") {
       return this.issueToken(headers, body);

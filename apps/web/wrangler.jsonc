@@ -13,6 +13,8 @@
     // Leyway, for its AI. LEYWAY_OAUTH_CLIENT_ID and LEYWAY_OAUTH_CLIENT_SECRET are secrets; see
     // `vp run backoffice:connect -- --help`. A local .env overrides this.
     "LEYWAY_URL": "https://leyway.com",
+    // Where Leyway calls IS3A's form actions; must equal the URL backoffice:connect registers.
+    "LEYWAY_ACTIONS_URL": "https://new.is3a.nl/api/leyway/actions",
   },
   "observability": {
     "logs": {

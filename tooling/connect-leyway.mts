@@ -13,6 +13,7 @@ import { parseArgs } from "node:util";
 
 import { z } from "zod";
 
+import { IS3A_LEYWAY_ACTIONS, LEYWAY_ACTIONS_PATH } from "../apps/web/app/leyway/form-actions.ts";
 import { LEYWAY_REQUESTED_PERMISSIONS } from "../apps/web/app/leyway/leyway-permissions.ts";
 
 const webDir = fileURLToPath(new URL("../apps/web/", import.meta.url));
@@ -59,7 +60,8 @@ Options:
   -h, --help         Show this help
 
 Development (a loopback app URL, or --dev) writes apps/web/.env; with --dev it also lets the dev
-server answer the tunnel's host.
+server answer the tunnel's host. Leyway sends actions to the app URL, so only a Leyway on this
+machine reaches a loopback one: use a tunnel with --dev to try actions against Leyway Cloud.
 Any other app URL writes ${path.join(stateDir, "leyway.<Leyway host>.env")}, outside the
 repository, to upload with wrangler secret bulk.
 
@@ -217,8 +219,14 @@ function connectLeyway(): void {
   const slug = flags.slug ?? (development ? "is3a-dev" : "is3a");
   const name = flags.name ?? (development ? "IS3A (development)" : "IS3A");
   const callbackUrl = `${appUrl}${CALLBACK_PATH}`;
-  // IS3A serves no actions yet.
-  const actions = { kind: "none" };
+  const actionsUrl = `${appUrl}${LEYWAY_ACTIONS_PATH}`;
+  // A third-party app's changed actions run only once each organization approves them.
+  const actions = {
+    kind: "endpoint",
+    endpointUrl: actionsUrl,
+    changeApproval: "installation",
+    actions: IS3A_LEYWAY_ACTIONS,
+  };
 
   console.log(`Leyway: ${leywayUrl}\nIS3A:   ${appUrl}\nApp:    app#${slug}\n`);
 
@@ -349,6 +357,7 @@ function connectLeyway(): void {
   const credentials = new Map([["LEYWAY_OAUTH_CLIENT_ID", client.clientId]]);
   if (development) {
     credentials.set("LEYWAY_URL", leywayUrl);
+    credentials.set("LEYWAY_ACTIONS_URL", actionsUrl);
   }
   if (development && !loopback) {
     // Vite answers only localhost unless told otherwise (vite.config.ts).
@@ -444,11 +453,11 @@ Next:
       ? "1. Restart the dev server so it reads the new .env."
       : `1. Upload the credentials to the Worker:
        (cd apps/web && vp exec wrangler secret bulk ${uploadPath})
-${
-  leywayUrl === PRODUCTION_LEYWAY
-    ? ""
-    : `\n     Set LEYWAY_URL to ${leywayUrl} in apps/web/wrangler.jsonc before deploying.`
-}`
+     Check that LEYWAY_ACTIONS_URL in apps/web/wrangler.jsonc is ${actionsUrl}.${
+       leywayUrl === PRODUCTION_LEYWAY
+         ? ""
+         : `\n     Set LEYWAY_URL to ${leywayUrl} there too before deploying.`
+     }`
   }
   2. Sign in to IS3A as an admin, open ${appUrl}/dashboard/admin/leyway, and choose
      Connect to Leyway. Pick the IS3A organization and approve IS3A's access.${
@@ -459,7 +468,9 @@ ${
      requested permission (Leyway shows them unticked), and approves the new actions. Until then
      the page lists the permissions the organization has not granted.`
          : ""
-     }`);
+     }
+  Then check the actions from the organization's Leyway terminal:
+       integrations.verify --connection-id 'app#${app.slug}'`);
 }
 
 try {
