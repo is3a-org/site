@@ -14,7 +14,13 @@ export interface LeywayPermission {
  * Request only what IS3A's own calls use: owners review this list on the install page. A permission
  * added later stays ungranted in an organization until an admin grants it there.
  */
-export const LEYWAY_REQUESTED_PERMISSIONS: readonly LeywayPermission[] = [];
+export const LEYWAY_REQUESTED_PERMISSIONS: readonly LeywayPermission[] = [
+  {
+    namespace: "events",
+    permission: "emit",
+    feature: "Form events: Leyway hears when forms change or receive submissions.",
+  },
+];
 
 /** The requested permissions `granted` lacks. */
 export function missingLeywayPermissions(

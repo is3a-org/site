@@ -136,6 +136,16 @@ claims that installation and acts in the organization as it, never as a person.
 - **Permissions** are declared in `app/leyway/leyway-permissions.ts`. Request only what IS3A's calls
   use. After changing them, rerun the script; organizations keep what they approved until an admin
   chooses **Review access in Leyway**.
+- **Form events.** IS3A fires `form.created`, `form.updated`, `form.deleted`, and `form.submitted`
+  into the linked organization (needs `events.emit`). They come from the forms fragment's durable
+  hooks, which `StripeFragmentDurableObject` runs and retries. The forms fragment runs in that
+  Durable Object too, like Stripe's, because Fragno tells the dispatcher about new hooks only for
+  writes through the fragments it hosts: `/api/forms/*` is forwarded there, and server code writes
+  through its methods (such as `submitForm`), never through a forms fragment of its own. An
+  idempotency key keeps retries from storing an event twice. Events name what changed (form and
+  submission IDs), not the answers: agents read those with `forms.submissions.get`. Events go to the
+  Leyway link of the deployment that delivers them, so never point two deployments (such as
+  development and production) at the same database.
 - **Server code** lives in `apps/web/app/leyway/`. `connectToLeyway(config, store, scope)` returns a
   `@fragno-dev/backoffice-api` client acting as the installation, in the organization
   (`leywayOrganizationScope`) or IS3A's private workspace there (`leywayWorkspaceScope`). The
@@ -181,9 +191,9 @@ Pushing to `main` deploys `apps/web` as the `site` Cloudflare Worker (IS3A accou
 
 - **Database**: [Neon](https://neon.tech) Postgres. The `IS3A_D1` binding is unused.
 - **Migrations** run before the new Worker goes live, so keep them compatible with the old code.
-- **Stripe** runs in the `StripeFragmentDurableObject` Durable Object, which processes webhook
-  events with Fragno durable hooks. Route Stripe fragment requests and writes through
-  `getStripeFragment()`.
+- **Stripe and forms** run in the `StripeFragmentDurableObject` Durable Object, which processes
+  their Fragno durable hooks (Stripe's webhook events; forms' Leyway events). Route their fragment
+  requests and writes through `getStripeFragment()`.
 - **Secrets** live in two places; keep both `PG_DATABASE_URL`s pointing at the same database:
   - GitHub Actions: `PG_DATABASE_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
   - Worker (`wrangler secret put`): `PG_DATABASE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
