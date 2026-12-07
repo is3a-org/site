@@ -66,4 +66,13 @@ export function createFormsServer(pool: PostgresPool | (() => PostgresPool)): Fo
   );
 }
 
+/**
+ * The forms fragment without the admin session check, for server code that authorizes its callers
+ * itself, such as Leyway's signed action requests. Never mount it as a route handler, and write
+ * through the one `StripeFragmentDurableObject` hosts, so its hooks run.
+ */
+export function createTrustedFormsServer(pool: PostgresPool): FormsFragment {
+  return createFormsFragmentWithHooks(pool);
+}
+
 export const fragment: FormsFragment = createFormsServer(() => createPostgresPool());

@@ -9,6 +9,7 @@ import type { LinkCustomerResult, StripeCustomerLink, Subscription } from "@frag
 
 import { createDrizzleDatabase, createPostgresPool } from "~/db/postgres/is3a-postgres";
 import { UserRepo } from "~/db/repo/user";
+import { answerFormAction, type FormActionResponse } from "~/leyway/form-actions.server";
 import {
   summarizeImport,
   BULK_IMPORT_BATCH_SIZE,
@@ -21,7 +22,7 @@ import {
 import { BulkImportProcessor } from "~/lib/bulk-import.server";
 import { createStripeClient } from "~/lib/stripe.server";
 
-import { createFormsServer, FORMS_MOUNT_ROUTE } from "./forms-server";
+import { createFormsServer, createTrustedFormsServer, FORMS_MOUNT_ROUTE } from "./forms-server";
 import { createSimpleAuthServer } from "./simple-auth-server";
 import { createStripeServer } from "./stripe-server";
 import { runSubscriptionSync } from "./stripe-subscription-sync";
@@ -36,6 +37,8 @@ interface StripeFragmentRuntime {
   stripe: ReturnType<typeof createStripeServer>;
   auth: ReturnType<typeof createSimpleAuthServer>;
   forms: ReturnType<typeof createFormsServer>;
+  /** Forms without the admin session check, for callers that authorize themselves. Never mounted. */
+  trustedForms: ReturnType<typeof createTrustedFormsServer>;
 }
 
 /** A form submission's answer, without the fragment's response object. */
@@ -52,6 +55,7 @@ function createRuntime(): StripeFragmentRuntime {
     // events; auth registers no callbacks, but this dispatcher drains them so they do not pile up.
     auth: createSimpleAuthServer(pool),
     forms: createFormsServer(pool),
+    trustedForms: createTrustedFormsServer(pool),
   };
 }
 
@@ -81,10 +85,13 @@ export class StripeFragmentDurableObject extends DurableObject<CloudflareEnv> {
       getMigrationFragments: () => [],
       getHookFragments: (runtime) => [runtime.stripe, runtime.auth, runtime.forms],
       // Hosted fragments notify the dispatcher after every call, so their hooks run right away.
+      // `forms` is the hook fragment for the forms namespace; `trustedForms` writes to the same
+      // tables and queue, so notifying is all it needs.
       hostRuntime: (runtime, { hostFragment }) => ({
         ...runtime,
         stripe: hostFragment(runtime.stripe),
         forms: hostFragment(runtime.forms),
+        trustedForms: hostFragment(runtime.trustedForms),
       }),
       mounts: [
         {
@@ -175,6 +182,18 @@ export class StripeFragmentDurableObject extends DurableObject<CloudflareEnv> {
     return response.type === "error"
       ? { ok: false, code: response.error.code, message: response.error.message }
       : { ok: false, code: "UNEXPECTED", message: `HTTP ${String(response.status)}` };
+  }
+
+  /**
+   * Runs one of the form actions IS3A declares to Leyway, with its input as JSON text. The caller
+   * has verified Leyway's signed request and that it comes from the installation IS3A linked.
+   */
+  public async runFormAction(
+    actionId: string,
+    inputJson: string,
+    siteOrigin: string,
+  ): Promise<FormActionResponse> {
+    return answerFormAction(this.#runtime.trustedForms, siteOrigin, actionId, inputJson);
   }
 
   public async getSubscriptionsByReferenceId(referenceId: string): Promise<Subscription[]> {

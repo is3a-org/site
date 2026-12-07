@@ -40,5 +40,6 @@ export default [
   route("api/stripe/*", "routes/api/stripe.tsx"),
   route("api/forms/*", "routes/api/forms.tsx"),
   route("api/leyway/install-callback", "routes/api/leyway-install-callback.tsx"),
+  route("api/leyway/actions", "routes/api/leyway-actions.tsx"),
   route("_dev/email-preview", "routes/dev/email-preview.tsx"),
 ] satisfies RouteConfig;
