@@ -19,6 +19,16 @@ import { FieldOptions } from "./field-options";
 import { FieldTypeSelector } from "./field-type-selector";
 import type { FormField, FieldType } from "./types";
 
+/** Names of the settings kept from the JSON editor, such as `pattern`, for the field's note. */
+function keptSettings(field: FormField): readonly string[] {
+  const { extraJsonSchema, extraUiElement, extraUiOptions } = field.options ?? {};
+  return [
+    ...Object.keys(extraJsonSchema ?? {}),
+    ...Object.keys(extraUiElement ?? {}),
+    ...Object.keys(extraUiOptions ?? {}),
+  ];
+}
+
 export interface FieldCardProps {
   readonly field: FormField;
   readonly index: number;
@@ -194,6 +204,12 @@ export function FieldCard({
               onUpdate({ options });
             }}
           />
+          {field.fieldType !== "unsupported" && keptSettings(field).length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Also keeps {keptSettings(field).join(", ")} from the JSON tab. Changing the field type
+              removes them.
+            </p>
+          )}
         </div>
       </CardContent>
     </Card>

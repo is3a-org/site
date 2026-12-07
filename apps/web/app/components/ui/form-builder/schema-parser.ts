@@ -1,6 +1,9 @@
 import { z } from "zod";
 
+import { fieldToSchemaProperty, fieldToUiSchemaElement, generateSchemas } from "./schema-generator";
+import { asJsonObject, extraEntries, jsonKeeps } from "./schema-json";
 import type {
+  DataSchema,
   FormField,
   FormBuilderState,
   GeneratedSchemas,
@@ -170,7 +173,7 @@ function parseSchemaProperty(
     options.defaultValue = property.default;
   }
 
-  return {
+  const field: FormField = {
     id: crypto.randomUUID(),
     fieldName,
     label: property?.title ?? fieldNameToLabel(fieldName),
@@ -179,6 +182,46 @@ function parseSchemaProperty(
     required: isRequired ?? false,
     options: Object.keys(options).length > 0 ? options : undefined,
   };
+  return fieldType === "unsupported" ? field : withExtras(field, property, uiElement);
+}
+
+/**
+ * The field with what its schemas say beyond what the builder models, so regenerating them keeps
+ * it: a `pattern`, a `maxLength`, a UI `rule`. Whatever the builder would write itself is its own.
+ */
+function withExtras(
+  field: FormField,
+  property: JsonSchemaObject | undefined,
+  uiElement: UiSchemaElement | undefined,
+): FormField {
+  const modelledProperty = fieldToSchemaProperty(field);
+  const extraJsonSchema =
+    property === undefined || modelledProperty === true || modelledProperty === false
+      ? undefined
+      : extraEntries(asJsonObject(property), asJsonObject(modelledProperty));
+  const modelledElement = fieldToUiSchemaElement(field);
+  const { options: uiOptions, ...element } =
+    uiElement === undefined ? { options: undefined } : asJsonObject(uiElement);
+  const extraUiElement = extraEntries(element, asJsonObject(modelledElement));
+  const extraUiOptions =
+    uiOptions === undefined
+      ? undefined
+      : extraEntries(asJsonObject(uiElementOptions(uiElement)), modelledElement.options ?? {});
+  if (
+    extraJsonSchema === undefined &&
+    extraUiElement === undefined &&
+    extraUiOptions === undefined
+  ) {
+    return field;
+  }
+  return {
+    ...field,
+    options: { ...field.options, extraJsonSchema, extraUiElement, extraUiOptions },
+  };
+}
+
+function uiElementOptions(uiElement: UiSchemaElement | undefined): FormJsonObject {
+  return uiElement?.options ?? {};
 }
 
 /**
@@ -208,13 +251,20 @@ export function parseSchemas(schemas: GeneratedSchemas): FormBuilderState {
 
   for (const element of allElements) {
     if (element.type === "Label") {
-      fields.push({
+      const labelField: FormField = {
         id: crypto.randomUUID(),
         fieldName: createLabelFieldName(),
         label: element.text ?? "Label",
         fieldType: "label",
         required: false,
-      });
+      };
+      const extraUiElement = extraEntries(
+        asJsonObject(element),
+        asJsonObject(fieldToUiSchemaElement(labelField)),
+      );
+      fields.push(
+        extraUiElement === undefined ? labelField : { ...labelField, options: { extraUiElement } },
+      );
       continue;
     }
 
@@ -238,5 +288,50 @@ export function parseSchemas(schemas: GeneratedSchemas): FormBuilderState {
     }
   }
 
-  return { fields };
+  // Form-wide keys besides the fields, such as a title. Layouts other than one flat vertical list
+  // cannot be kept; `builderKeepsSchemas` says when a form has one.
+  const generated = generateSchemas({ fields });
+  const extraDataSchema = extraEntries(
+    asJsonObject(dataSchema),
+    asJsonObject(generated.dataSchema),
+  );
+  const extraUiSchema =
+    uiSchema.type === "VerticalLayout"
+      ? extraEntries(asJsonObject(uiSchema), asJsonObject(generated.uiSchema))
+      : undefined;
+  return { fields, extraDataSchema, extraUiSchema };
+}
+
+/** `required` as a set: the builder lists required fields in field order. */
+function withSortedRequired(schema: DataSchema): FormJsonObject {
+  const json = asJsonObject(schema);
+  return schema.required === undefined
+    ? json
+    : { ...json, required: schema.required.toSorted((left, right) => left.localeCompare(right)) };
+}
+
+/**
+ * Whether editing the schemas in the builder keeps everything they say. False for what the builder
+ * cannot show, such as nested layouts, or a field left out of the layout, which it would show.
+ */
+export function builderKeepsSchemas(schemas: GeneratedSchemas): boolean {
+  const regenerated = generateSchemas(parseSchemas(schemas));
+  return (
+    jsonKeeps(withSortedRequired(schemas.dataSchema), withSortedRequired(regenerated.dataSchema)) &&
+    jsonKeeps(asJsonObject(schemas.uiSchema), asJsonObject(regenerated.uiSchema))
+  );
+}
+
+/** Whether the state keeps schema settings that only the JSON editor shows. */
+export function hasSettingsBeyondBuilder(state: FormBuilderState): boolean {
+  return (
+    state.extraDataSchema !== undefined ||
+    state.extraUiSchema !== undefined ||
+    state.fields.some(
+      ({ options }) =>
+        options?.extraJsonSchema !== undefined ||
+        options?.extraUiElement !== undefined ||
+        options?.extraUiOptions !== undefined,
+    )
+  );
 }
