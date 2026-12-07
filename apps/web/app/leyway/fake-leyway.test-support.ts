@@ -1,5 +1,11 @@
 import type { BackofficePermissionRequirement } from "@fragno-dev/backoffice-api/v0/shared/permissions";
-import { backofficeContextScopeSchema } from "@fragno-dev/backoffice-api/v0/shared/scope";
+import {
+  backofficeContextScopeSchema,
+  backofficeScopePathSegment,
+  backofficeScopeRootOwner,
+  parseBackofficeScopePathSegment,
+  type BackofficeContextScope,
+} from "@fragno-dev/backoffice-api/v0/shared/scope";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from "jose";
 import { z } from "zod";
 
@@ -27,6 +33,20 @@ const claimBodySchema = z.strictObject({
   externalAccount: z.strictObject({ id: z.string().min(1), label: z.string().min(1) }),
 });
 const exchangeBodySchema = z.strictObject({ scope: backofficeContextScopeSchema });
+const payloadValueSchema = z.union([z.string(), z.number(), z.null()]);
+const fireBodySchema = z.strictObject({
+  eventType: z.string().min(1),
+  payload: z.record(z.string(), payloadValueSchema).optional(),
+  occurredAt: z.iso.datetime().optional(),
+  idempotencyKey: z.string().min(1).max(256).optional(),
+});
+
+/** An event IS3A fired, as Leyway stored it. */
+export type FiredEvent = z.output<typeof fireBodySchema> & {
+  readonly eventId: string;
+  readonly scope: BackofficeContextScope;
+};
+
 let fakeCount = 0;
 
 /**
@@ -45,6 +65,8 @@ export class FakeLeyway {
   private readonly installations = new Map<string, FakeInstallation>();
   private readonly codes = new Map<string, { ownerKey: string; activation: number }>();
   private readonly tokens = new Set<string>();
+  private readonly executionTokens = new Map<string, BackofficeContextScope>();
+  public readonly events: FiredEvent[] = [];
   #signingKey: Promise<{ privateKey: CryptoKey; jwk: JWK }> | undefined;
 
   public constructor() {
@@ -156,6 +178,10 @@ export class FakeLeyway {
     }
     if (url.pathname === "/api/auth/oauth2/token") {
       return this.issueToken(headers, body);
+    }
+    const versioned = /^\/api\/v0\/scopes\/([^/]+)\/([a-z.]+)$/u.exec(url.pathname);
+    if (versioned !== null) {
+      return this.callOperation(headers, decodeURIComponent(versioned[1]), versioned[2], body);
     }
     if (!this.tokens.has(headers.get("authorization")?.replace(/^Bearer /u, "") ?? "")) {
       return Response.json({ error: "authentication_failed" }, { status: 401 });
@@ -290,10 +316,62 @@ export class FakeLeyway {
       .setIssuedAt()
       .setExpirationTime("15m")
       .sign(signingKey.privateKey);
+    this.executionTokens.set(accessToken, scope);
     return Response.json({
       accessToken,
       expiresAt: new Date(Date.now() + 900_000).toISOString(),
       scope,
+    });
+  }
+
+  /** The versioned API, as far as IS3A uses it: events.fire, as the installation. */
+  private callOperation(
+    headers: Readonly<Headers>,
+    segment: string,
+    operationId: string,
+    body: string,
+  ): Response {
+    const issuedFor = this.executionTokens.get(
+      headers.get("authorization")?.replace(/^Bearer /u, "") ?? "",
+    );
+    const scope = parseBackofficeScopePathSegment(segment);
+    if (issuedFor === undefined) {
+      return Response.json(
+        { error: { code: "authentication_failed", message: "Unknown credential." } },
+        { status: 401 },
+      );
+    }
+    if (backofficeScopePathSegment(issuedFor) !== segment || operationId !== "events.fire") {
+      return Response.json({ error: { code: "not_found", message: "Not here." } }, { status: 404 });
+    }
+    const owner = backofficeScopeRootOwner(scope);
+    const installation = owner === null ? undefined : this.installations.get(ownerKey(owner));
+    if (
+      installation?.status !== "active" ||
+      !installation.grantedPermissions.some(
+        ({ namespace, permission }) => namespace === "events" && permission === "emit",
+      )
+    ) {
+      return Response.json(
+        { error: { code: "forbidden", message: "events.emit is not granted." } },
+        { status: 403 },
+      );
+    }
+    const input = fireBodySchema.parse(JSON.parse(body));
+    const earlier = this.events.find(
+      (event) =>
+        input.idempotencyKey !== undefined && event.idempotencyKey === input.idempotencyKey,
+    );
+    const event = earlier ?? { ...input, eventId: `evt_${crypto.randomUUID()}`, scope };
+    if (earlier === undefined) {
+      this.events.push(event);
+    }
+    return Response.json({
+      accepted: true,
+      eventId: event.eventId,
+      scope,
+      source: `app:${this.appId}`,
+      eventType: event.eventType,
     });
   }
 }

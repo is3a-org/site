@@ -17,13 +17,13 @@ import { Form, useNavigation } from "react-router";
 
 import { landingContainer, landingHeading, textLink } from "~/components/landing/landing-styles";
 import { PageIntro } from "~/components/landing/page-intro";
-import { createFormsServer } from "~/fragno/forms-server";
 import {
   membershipRequestForm,
   type MembershipRequestData,
 } from "~/fragno/membership-request-form";
 import type { ReadonlyRouteProps } from "~/fragno/readonly-route-props";
 import { readFormText } from "~/fragno/request-form";
+import { getStripeFragment } from "~/fragno/stripe-durable-object";
 import { cn } from "~/lib/utils";
 import { requestContext } from "~/request-context";
 
@@ -113,22 +113,23 @@ export async function action({
     data.linkedin = values.linkedin;
   }
 
-  const response = await createFormsServer(context.get(requestContext).pool).callRoute(
-    "POST",
-    "/:slug/submit",
-    {
-      pathParams: { slug: membershipRequestForm.slug },
-      headers: request.headers,
-      body: { data },
-    },
+  const { cloudflare } = context.get(requestContext);
+  // What the forms fragment records about the submitter.
+  const metadataHeaders = ["CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP", "User-Agent"]
+    .map((name): [string, string] => [name, request.headers.get(name) ?? ""])
+    .filter(([, value]) => value !== "");
+  const result = await getStripeFragment(cloudflare.env).submitForm(
+    membershipRequestForm.slug,
+    { ...data },
+    metadataHeaders,
   );
 
-  if (response.type === "json") {
+  if (result.ok) {
     return { status: "sent" };
   }
   const message =
-    response.type === "error" && response.error.code === "VALIDATION_ERROR"
-      ? `Some details don't look right: ${response.error.message}`
+    result.code === "VALIDATION_ERROR"
+      ? `Some details don't look right: ${result.message}`
       : "Something went wrong on our side. Please try again, or email us instead.";
   return { status: "error", message, values };
 }

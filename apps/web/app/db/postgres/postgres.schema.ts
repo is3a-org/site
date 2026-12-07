@@ -91,6 +91,8 @@ export const user_stripe = pgTable("user_stripe", {
 /**
  * IS3A's link to its Leyway installation, keyed by the Leyway OAuth client that claimed it. Leyway
  * owns the installation and its grants; this row is the claim result, the app's only record of them.
+ * Each deployment needs its own database all the same: form events queue as durable hooks in it, and
+ * whichever deployment's dispatcher runs them delivers them to its own Leyway link.
  */
 export const leywayInstallation = pgTable("leyway_installation", {
   oauthClientId: text().primaryKey(),

@@ -21,7 +21,7 @@ import {
 import { BulkImportProcessor } from "~/lib/bulk-import.server";
 import { createStripeClient } from "~/lib/stripe.server";
 
-import { createFormsServer } from "./forms-server";
+import { createFormsServer, FORMS_MOUNT_ROUTE } from "./forms-server";
 import { createSimpleAuthServer } from "./simple-auth-server";
 import { createStripeServer } from "./stripe-server";
 import { runSubscriptionSync } from "./stripe-subscription-sync";
@@ -38,23 +38,31 @@ interface StripeFragmentRuntime {
   forms: ReturnType<typeof createFormsServer>;
 }
 
+/** A form submission's answer, without the fragment's response object. */
+export type FormSubmitResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly code: string; readonly message: string };
+
 function createRuntime(): StripeFragmentRuntime {
   const pool = createPostgresPool();
   return {
     userRepo: new UserRepo(createDrizzleDatabase(pool)),
     stripe: createStripeServer(pool),
-    // Auth and forms queue durable hooks on every sign-in and submission. The app registers no
-    // callbacks for them, but this dispatcher drains them so they do not pile up as pending.
+    // Auth and forms queue durable hooks on every sign-in and form change. Forms' hooks fire Leyway
+    // events; auth registers no callbacks, but this dispatcher drains them so they do not pile up.
     auth: createSimpleAuthServer(pool),
     forms: createFormsServer(pool),
   };
 }
 
 /**
- * Hosts the Stripe fragment and the durable hook dispatcher that processes its webhook events.
+ * Hosts the Stripe and forms fragments and the durable hook dispatcher that processes their hooks:
+ * Stripe's webhook events, and forms' changes and submissions, which tell Leyway. Auth's hooks are
+ * drained here too.
  *
- * The dispatcher is only notified of new hooks by fragments hosted here, so every Stripe route and
- * every Stripe service call that writes must go through this object. Use `getStripeFragment()`.
+ * The dispatcher is only notified of new hooks by fragments hosted here, so every Stripe or forms
+ * route and every service call that writes must go through this object. Use `getStripeFragment()`:
+ * `/api/stripe/*` and `/api/forms/*` are forwarded here, and server code calls its methods.
  */
 export class StripeFragmentDurableObject extends DurableObject<CloudflareEnv> {
   readonly #host: FragmentDurableObjectHost<void, StripeFragmentRuntime>;
@@ -72,11 +80,18 @@ export class StripeFragmentDurableObject extends DurableObject<CloudflareEnv> {
       // Drizzle owns the schema, see app/db/postgres/migrations
       getMigrationFragments: () => [],
       getHookFragments: (runtime) => [runtime.stripe, runtime.auth, runtime.forms],
+      // Hosted fragments notify the dispatcher after every call, so their hooks run right away.
       hostRuntime: (runtime, { hostFragment }) => ({
         ...runtime,
         stripe: hostFragment(runtime.stripe),
+        forms: hostFragment(runtime.forms),
       }),
       mounts: [
+        {
+          id: "forms",
+          match: ({ pathname }): boolean => pathname.startsWith(`${FORMS_MOUNT_ROUTE}/`),
+          target: (runtime): StripeFragmentRuntime["forms"] => runtime.forms,
+        },
         { id: "stripe", target: (runtime): StripeFragmentRuntime["stripe"] => runtime.stripe },
       ],
     });
@@ -138,6 +153,28 @@ export class StripeFragmentDurableObject extends DurableObject<CloudflareEnv> {
 
   public override async alarm(): Promise<void> {
     await this.#host.alarm();
+  }
+
+  /**
+   * Submits answers to a form, as its public submit route does. `metadataHeaders` carry what the
+   * fragment records about the submitter: their IP address and browser.
+   */
+  public async submitForm(
+    slug: string,
+    data: Readonly<Record<string, string | number | boolean | undefined>>,
+    metadataHeaders: readonly (readonly [string, string])[],
+  ): Promise<FormSubmitResult> {
+    const response = await this.#runtime.forms.callRoute("POST", "/:slug/submit", {
+      pathParams: { slug },
+      headers: new Headers(metadataHeaders.map(([name, value]): [string, string] => [name, value])),
+      body: { data: { ...data } },
+    });
+    if (response.type === "json") {
+      return { ok: true };
+    }
+    return response.type === "error"
+      ? { ok: false, code: response.error.code, message: response.error.message }
+      : { ok: false, code: "UNEXPECTED", message: `HTTP ${String(response.status)}` };
   }
 
   public async getSubscriptionsByReferenceId(referenceId: string): Promise<Subscription[]> {
