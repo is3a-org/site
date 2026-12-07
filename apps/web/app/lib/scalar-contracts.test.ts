@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { matchStripeCustomerToUser } from "./bulk-import-helpers";
-import { formatRelativeTime } from "./date-utils";
+import { formatAssociationDateTime, formatRelativeTime } from "./date-utils";
 import { replacePlaceholders } from "./sql";
 import { decodeTime, encodeTime } from "./ulid";
 
@@ -44,5 +44,10 @@ describe("typed scalar compatibility contracts", () => {
     for (const timestamp of [0, 1, 2 ** 48 - 1]) {
       expect(decodeTime(`${encodeTime(timestamp)}0000000000000000`)).toBe(timestamp);
     }
+  });
+
+  it("renders a moment in Amsterdam time whatever zone the renderer runs in", () => {
+    // 13:05 UTC is 14:05 in Amsterdam in winter; a renderer's own zone would show either.
+    expect(formatAssociationDateTime(new Date("2026-12-07T13:05:00Z"))).toBe("7 dec 2026, 14:05");
   });
 });

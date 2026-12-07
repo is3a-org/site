@@ -29,6 +29,18 @@ const calendarDateFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 
+// IS3A's own time zone, named so server-rendered times match the hydrated client's.
+const associationDateTimeFormat = new Intl.DateTimeFormat("nl-NL", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "Europe/Amsterdam",
+});
+
+/** A moment in Amsterdam time, such as "7 dec 2026, 14:05". */
+export function formatAssociationDateTime(date: Date): string {
+  return associationDateTimeFormat.format(date);
+}
+
 /** A calendar date such as "1 Jan 2027". */
 export function formatCalendarDate(date: Date): string {
   return calendarDateFormat.format(date);
